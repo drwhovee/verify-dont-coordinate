@@ -171,7 +171,7 @@ write("tab_naive", "\n".join(rows))
 def budget(B, c, k, lamG, w=1.0, rho0=0.5, M=1, gamma=1.0, per_attempt=False):
     S2 = 1 - rho0
     best = (-1e9,)
-    for K in [0] + list(range(M, int(B / k) + 1)):  # a panel needs at least one verifier per family
+    for K in [0] + list(range(M, int(B / k) + 1, M)):  # equal calls per family: K is a multiple of M
         unit = c + k * K if per_attempt else c
         Nmax = int((B - (0 if per_attempt else k * K)) / unit + 1e-9)
         if Nmax < 1: continue
