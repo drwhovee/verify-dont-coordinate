@@ -164,29 +164,62 @@ for noise in [0.0, 1.0, 4.0]:
 write("tab_naive", "\n".join(rows))
 
 # ---------------- Section 6: budget split (attempts vs verifiers vs board) ----------------
-def budget(B, c, k, lamG, w=1.0, rho0=0.5, M=1, gamma=1.0):
+# Two pricing conventions for verifier calls:
+#   batch:       one call scores all N attempts (listwise judge); cost = c*N + k*K
+#   per-attempt: each attempt needs its own K calls (test suite, pointwise judge); cost = c*N + k*N*K
+# K = 0 means no verifier: selection is random and the selection gain is zero.
+def budget(B, c, k, lamG, w=1.0, rho0=0.5, M=1, gamma=1.0, per_attempt=False):
     S2 = 1 - rho0
     best = (-1e9,)
     for K in [0] + list(range(M, int(B / k) + 1)):  # a panel needs at least one verifier per family
-        Nmax = int((B - k * K) / c + 1e-9)
+        unit = c + k * K if per_attempt else c
+        Nmax = int((B - (0 if per_attempt else k * K)) / unit + 1e-9)
         if Nmax < 1: continue
         for N in range(1, Nmax + 1):
-            noise = lamG / M + (w * w / K if K > 0 else 1e12)
-            u2 = S2 * (1 - bs) ** 2
-            selt = np.where(u2 > 0, u2 / np.sqrt(u2 + noise), 0.0)
-            V = gamma * (1 - (1 - bs) ** 2) + (aN(N) if N > 1 else 0) * selt
+            if K == 0:
+                V = gamma * (1 - (1 - bs) ** 2)
+            else:
+                noise = lamG / M + w * w / K
+                u2 = S2 * (1 - bs) ** 2
+                selt = np.where(u2 > 0, u2 / np.sqrt(u2 + noise), 0.0)
+                V = gamma * (1 - (1 - bs) ** 2) + (aN(N) if N > 1 else 0) * selt
             j = V.argmax()
             if V[j] > best[0]: best = (V[j], N, K, bs[j])
     V, N, K, b = best
-    return dict(V=V, N=N, K=K, beta=b, vshare=k * K / B)
-rows = []; bud = {}
-for lamG in [0.0, 0.25, 1.0]:
-    for M in [1, 4]:
-        r = budget(B=2.0, c=0.04, k=0.04, lamG=lamG, M=M)
-        bud[f"{lamG}_{M}"] = {kk: float(vv) for kk, vv in r.items()}
-        rows.append(f"{lamG:.2f} & {M} & {r['N']} & {r['K']} & {r['vshare']:.2f} & {r['beta']:.2f} & {r['V']:.3f} \\\\")
-write("tab_budget", "\n".join(rows))
+    vcost = k * K * (N if per_attempt else 1)
+    return dict(V=V, N=N, K=K, beta=b, vshare=vcost / B)
+bud = {}
+for conv, pa in [("batch", False), ("per_attempt", True)]:
+    rows = []
+    for lamG in [0.0, 0.25, 1.0]:
+        for M in [1, 4]:
+            r = budget(B=2.0, c=0.04, k=0.04, lamG=lamG, M=M, per_attempt=pa)
+            bud[f"{conv}_{lamG}_{M}"] = {kk: float(vv) for kk, vv in r.items()}
+            rows.append(f"{lamG:.2f} & {M} & {r['N']} & {r['K']} & {r['vshare']:.2f} & {r['beta']:.2f} & {r['V']:.3f} \\\\")
+    write("tab_budget" if not pa else "tab_budget_pa", "\n".join(rows))
 NUM["budget"] = bud
+
+# ---------------- Section 4: joint choice of swarm size and sharing (absolute noise) ----------------
+def joint_abs(w, c, rho0=0.5, Nmax=400):
+    S2 = 1 - rho0; best = (-1e9,)
+    for N in range(1, Nmax + 1):
+        u2 = S2 * (1 - bs) ** 2
+        with np.errstate(invalid="ignore", divide="ignore"):
+            selt = np.where(u2 > 0, u2 / np.sqrt(u2 + w * w + 1e-300), 0.0)
+        V = (1 - (1 - bs) ** 2) + (aN(N) if N > 1 else 0) * selt - c * N
+        j = V.argmax()
+        if V[j] > best[0]: best = (V[j], N, bs[j])
+    return best
+rows = []; jnt = {}
+for w in [0, 0.25, 0.5, 0.75, 1.0, 1.5]:
+    cells = []
+    for c in [0.02, 0.005]:
+        V, N, b = joint_abs(w, c)
+        jnt[f"{w}_{c}"] = dict(N=N, beta=float(b), V=float(V))
+        cells.append(f"{N} & {b:.2f}")
+    rows.append(f"{w:.2f} & " + " & ".join(cells) + r" \\")
+write("tab_joint", "\n".join(rows))
+NUM["joint"] = jnt
 
 json.dump(NUM, open(f"{OUT}/tables/numbers.json", "w"), indent=1, default=float)
 print(json.dumps(NUM, indent=1, default=float))
