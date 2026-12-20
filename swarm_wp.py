@@ -97,7 +97,9 @@ NUM["omega_full_share"] = thr
 # K sealed agents draw independently; N-K builders build on the best sealed attempt (perfect verifier)
 def hybrid(N, rho0, K, beta, R, rng, gamma=1.0, sigma=1.0):
     S = sigma * np.sqrt(1 - rho0)
-    es = rng.standard_normal((R, K)); eh = rng.standard_normal((R, N - K)) if N > K else np.zeros((R, 0))
+    # draw all N idiosyncratic terms at once so every design at a given N uses the same draws:
+    # columns 0..K-1 are the sealed attempts, columns K..N-1 the refiners' own ideas
+    e = rng.standard_normal((R, N)); es = e[:, :K]; eh = e[:, K:]
     best_s = es.max(1)
     sealed_best = S * best_s
     if N - K > 0:
@@ -121,7 +123,7 @@ for N in [8, 16, 64]:
         d = best[3] - pure_seal
         hyb[N] = dict(K=best[1], beta=float(best[2]), V=float(best[0]), seal=float(pure_seal.mean()), board=float(pure_board),
                       gain_vs_seal=float(d.mean()), se=float(d.std() / np.sqrt(R)))
-        rows.append(f"{N} & {pure_seal.mean():.3f} & {pure_board:.3f} & {best[0]:.3f} & {best[1]} & {best[2]:.2f} & {d.mean():.3f} ({d.std()/np.sqrt(R):.3f}) \\\\")
+        rows.append(f"{N} & {pure_seal.mean():.3f} & {pure_board:.3f} & {best[0]:.3f} & {best[1]} & {best[2]:.2f} & {d.mean():.3f} ({d.std()/np.sqrt(R):.4f}) \\\\")
 write("tab_hybrid", "\n".join(rows))
 NUM["hybrid"] = hyb
 
